@@ -1,17 +1,18 @@
 <!doctype html><html lang="es"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><title>Cuaderno de viaje · Acceso privado</title>
-<style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#0b2536,#125a60);color:#163747;font:16px/1.5 system-ui;min-height:100vh;display:grid;place-items:center}form{background:#fffcf5;width:min(90vw,425px);border-radius:18px;padding:32px}small{letter-spacing:2px;color:#18685d}h1{font:36px Georgia;margin:15px 0 25px}input,button{font:inherit;width:100%;padding:12px;border:1px solid #9ab3ad;border-radius:8px;margin:6px 0 14px}button{background:#08655e;color:white;cursor:pointer}iframe{position:fixed;inset:0;border:none;width:100%;height:100%;background:white}</style>
-<form><small>ACCESO FAMILIAR</small><h1>Cuaderno de viaje</h1><label>Contraseña familiar<input required type=password autocomplete=current-password autocapitalize=none></label><button>Abrir el planificador</button><output role=status></output></form>
+<style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#0b2536,#125a60);color:#163747;font:16px/1.5 system-ui;min-height:100vh;display:grid;place-items:center}form{background:#fffcf5;width:min(90vw,425px);border-radius:18px;padding:32px}small{letter-spacing:2px;color:#18685d}h1{font:36px Georgia;margin:15px 0 25px}input,button{font:inherit;width:100%;padding:12px;border:1px solid #9ab3ad;border-radius:8px;margin:6px 0 14px}button{background:#08655e;color:white;cursor:pointer}[hidden]{display:none!important}.otra{background:none;color:#08655e;border:0;padding:6px;margin:0;text-decoration:underline}output{display:block;overflow-wrap:anywhere}output a{color:#08655e}#fin{position:fixed;inset:0;z-index:9;background:#fffcf5;display:grid;place-content:center;gap:16px;padding:24px;text-align:center;font-size:20px}iframe{position:fixed;inset:0;border:none;width:100%;height:100%;background:white}</style>
+<form id="usuario" hidden><small>ACCESO PRIVADO</small><h1>Cuaderno de viaje</h1><label>Usuario<input name=usuario required autocomplete=username autocapitalize=none></label><label>Contraseña<input name=clave required type=password autocomplete=current-password autocapitalize=none></label><button>Entrar</button><output role=status></output><button type=button class=otra id=familiar>Entrar con la contraseña familiar</button></form>
+<form id="familia"><small>ACCESO FAMILIAR</small><h1>Cuaderno de viaje</h1><label>Contraseña familiar<input required type=password autocomplete=current-password autocapitalize=none></label><button>Abrir el planificador</button><output role=status></output></form>
 <script>
-const parts=[],form=document.querySelector('form'),msg=document.querySelector('output'),btn=document.querySelector('button')
+const parts=[];let form=document.getElementById('familia'),msg=form.querySelector('output'),btn=form.querySelector('button'),salir=null
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
-form.onsubmit=async e=>{
-e.preventDefault();btn.disabled=true;msg.textContent='Comprobando la clave…'
+form.onsubmit=e=>{e.preventDefault();const i=form.querySelector('input'),c=i.value;i.value='';abrir(c)}
+async function abrir(clave){
+btn.disabled=true;msg.textContent='Comprobando la clave…'
 let stage=0
 try{
 if(!window.DecompressionStream||!crypto.subtle)throw Error()
 while(parts.length<5)await new Promise((ok,no)=>{let s=document.createElement('script');s.src='p'+parts.length+'.js?v=52026ed9832f8bf5';s.onload=ok;s.onerror=no;document.head.append(s)})
-let input=form.querySelector('input'),pass=await crypto.subtle.importKey('raw',new TextEncoder().encode(input.value.trim()),'PBKDF2',false,['deriveKey'])
-input.value=''
+let pass=await crypto.subtle.importKey('raw',new TextEncoder().encode(clave.trim()),'PBKDF2',false,['deriveKey'])
 let data=new Uint8Array(await new Blob(parts.map(bytes)).arrayBuffer())
 let key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:data.slice(0,16),iterations:600000,hash:'SHA-256'},pass,{name:'AES-GCM',length:256},false,['decrypt'])
 stage=1
@@ -36,8 +37,47 @@ frame.onload=()=>{
   for(const a of nav.querySelectorAll('a'))if(!a.href.startsWith('blob:'))a.remove()
   for(let link of links)if(!nav.innerHTML.includes(link.split('href="')[1].split('"')[0]))nav.insertAdjacentHTML('beforeend',link)
  }else d.body.insertAdjacentHTML('afterbegin','<details open style="background:white;color:#184052;padding:15px"><summary>Documentos del viaje</summary>'+links.join('')+'</details>')
+ if(salir){const a=d.createElement('a');a.href='#';a.textContent='Cerrar sesión';a.style='color:#005d59;padding:10px;display:block';a.onclick=e=>{e.preventDefault();salir()};(nav||d.querySelector('body>details')).append(a)}
 }
-form.replaceWith(frame)
-}catch(err){msg.textContent=stage===1?'Clave incorrecta o datos dañados. Vuelve a intentarlo.':'No se pudo abrir. Comprueba la conexión y utiliza un navegador actualizado.';btn.disabled=false}
+form.replaceWith(frame);return true
+}catch(err){msg.textContent=stage===1?'Clave incorrecta o datos dañados. Vuelve a intentarlo.':'No se pudo abrir. Comprueba la conexión y utiliza un navegador actualizado.';btn.disabled=false;return false}
+}
+
+/* Entrada con el usuario del Gestor. Si el Gestor no responde o no está preparado, queda la contraseña familiar de siempre. */
+const GESTOR='https://gestor-usuarios.tandem-apps-toni.workers.dev',ACCESO='viaje-2026',GUARDA='sesion-'+ACCESO
+if(location.hostname.endsWith('.github.io'))conGestor();else document.getElementById('usuario').remove() // dentro del Gestor ya se ha entrado
+async function conGestor(){
+const fu=document.getElementById('usuario'),ff=form,mu=fu.querySelector('output'),bu=fu.querySelector('button'),alt=document.getElementById('familiar')
+let ficha='';try{ficha=localStorage.getItem(GUARDA)||''}catch{}
+const guarda=t=>{ficha=t;try{t?localStorage.setItem(GUARDA,t):localStorage.removeItem(GUARDA)}catch{}}
+const pide=async(k,d,ms=20000)=>{const x=await fetch(GESTOR+'/api/ext/'+k,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({acceso:ACCESO,token:ficha,...d}),signal:AbortSignal.timeout(ms)}),j=await x.json();if(!x.ok)throw Object.assign(Error(j.error),{estado:x.status,datos:j});return j}
+const dice=(t,...n)=>{mu.replaceChildren(t,...n)},enlace=(t,u)=>{const a=document.createElement('a');a.href=u;a.textContent=t;a.rel='noopener';return a}
+const falla=e=>{bu.disabled=false;if(!e.estado){console.error('### Registro de acción\n- **Hora:** '+new Date().toISOString()+'\n- **Tarea:** Entrar con usuario\n- **Error:** '+e.message+'\n- **Solución requerida:** Comprueba la conexión y que el Gestor esté publicado.');return dice('No se puede conectar con el control de usuarios. Vuelve a intentarlo o usa la contraseña familiar.')}
+ dice(e.message+' ');if(e.datos.gestor)mu.append(enlace('Abrir el Gestor',e.datos.gestor));if(e.datos.enlace||e.datos.finalizados?.[0]?.enlace)mu.append(enlace('Suscribirme',e.datos.enlace||e.datos.finalizados[0].enlace))}
+const boton=form.querySelector('button')
+boton.disabled=true;msg.textContent='Un momento…'
+let listo=false;try{listo=(await pide('estado',{},5000)).listo}catch{}
+boton.disabled=false;msg.textContent='';if(!listo||!ff.isConnected||ff.querySelector('input').value)return
+const muestra=u=>{fu.hidden=!u;ff.hidden=u;form=u?fu:ff;msg=form.querySelector('output');btn=form.querySelector('button')}
+muestra(true);alt.onclick=()=>{muestra(false);ff.querySelector('input').focus()}
+let reloj=0,cerrado=false
+const cierra=(t,url)=>{if(cerrado)return;cerrado=true;clearInterval(reloj);const d=document.createElement('div'),p=document.createElement('p'),b=document.createElement('button');d.id='fin';d.setAttribute('role','alert');p.textContent=t;b.textContent='Volver a entrar';b.onclick=()=>location.reload();d.append(p,...(url?[enlace('Suscribirme',url)]:[]),b);document.querySelector('iframe')?.remove();document.body.append(d)}
+const mira=async()=>{if(cerrado)return;try{const r=await pide('vigencia');if(r.fin){if(!/otro dispositivo/.test(r.fin))guarda('');cierra(r.fin,r.enlace)}}catch(e){if(e.estado===404||e.estado===403)cierra('Esta aplicación ya no está disponible.')}}
+async function dentro(){
+ bu.disabled=true;dice('Abriendo…');const o=await pide('dispositivo')
+ if(!o.libre)return ocupada(o)
+ const{clave}=await pide('clave_app');salir=async()=>{try{await pide('sal')}catch{}guarda('');location.reload()}
+ if(!await abrir(clave)){salir=null;dice('El usuario es correcto, pero la página no se ha podido abrir. Avisa a quien te dio el acceso.');return}
+ reloj=setInterval(mira,30000);addEventListener('focus',mira);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira()})
+ addEventListener('pagehide',()=>{if(!cerrado)fetch(GESTOR+'/api/ext/suelta',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({acceso:ACCESO,token:ficha})}).catch(()=>{})})
+}
+function ocupada(o){
+ bu.disabled=false;const b=document.createElement('button');b.type='button';b.textContent='Cerrar la otra y seguir aquí'
+ b.onclick=async()=>{b.disabled=true;try{const r=await pide('pide_cambio');if(r.libre)return dentro().catch(falla);dice(r.pedido==='correo'?'Te hemos enviado un correo. Ábrelo y confirma el cambio: esta página seguirá sola.':'Se ha avisado al administrador. Cuando lo permita, esta página seguirá sola.')
+  const t=setInterval(async()=>{try{if((await pide('dispositivo')).libre){clearInterval(t);dentro().catch(falla)}}catch(e){if(e.estado===401){clearInterval(t);guarda('');dice('Se ha rechazado el cambio o la sesión ha caducado. Vuelve a entrar.')}}},4000)}catch(e){falla(e)}}
+ dice('Ya está abierta en otro dispositivo: '+o.otros.map(x=>x.agente).join(', ')+'.',b)
+}
+fu.onsubmit=async e=>{e.preventDefault();if(bu.disabled)return;bu.disabled=true;dice('Comprobando…');try{guarda((await pide('entra',{usuario:fu.usuario.value,clave:fu.clave.value})).token);fu.clave.value='';await dentro()}catch(x){falla(x)}}
+if(ficha)try{await dentro()}catch(e){if(e.estado===401||e.estado===403){guarda('');bu.disabled=false;dice('')}else falla(e)}
 }
 </script></html>
